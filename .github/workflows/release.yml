@@ -50,7 +50,7 @@ jobs:
         with:
           node-version: 20
 
-      - run: npm ci
+      - run: npm install
 
       - name: Compute next version without publishing
         id: dry-run
@@ -375,7 +375,7 @@ jobs:
         with:
           node-version: 20
 
-      - run: npm ci
+      - run: npm install
 
       - name: Configure git identity for the release commit
         run: |
