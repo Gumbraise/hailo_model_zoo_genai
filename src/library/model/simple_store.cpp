@@ -72,12 +72,15 @@ ModelInfo model_from_json(const std::string& name, const json& j) {
     }
     const auto& details = j.find("details");
     std::string details_string = details != j.end() ? details->dump() : "";
+    // Not a designated initializer (C++20-only, unavailable under MSVC's default C++17 mode):
+    // positional aggregate init instead, in ModelInfo's declared field order (store.hpp);
+    // the trailing `license` field is left to its default (empty string), same as before.
     return ModelInfo {
-        .name = name,
-        .hef_resource = j.at("hef_h10h").template get<std::string>(),
-        .template_params = template_params.template get<TemplateParamsInfo>(),
-        .generation_params = std::move(generation_params_info),
-        .details = std::move(details_string),
+        name,
+        j.at("hef_h10h").template get<std::string>(),
+        template_params.template get<TemplateParamsInfo>(),
+        std::move(generation_params_info),
+        std::move(details_string),
     };
 }
 

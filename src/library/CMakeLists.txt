@@ -42,7 +42,14 @@ set_target_properties(hailo-ollama-lib PROPERTIES
 target_link_libraries(hailo-ollama-lib
     PUBLIC oatpp
     PUBLIC oatpp-openssl
-    PRIVATE HailoRT::libhailort
+    # PUBLIC, not PRIVATE: generation_context/generation_context.hpp -- a public header of this
+    # library, included directly by src/apps/server/main.cpp -- itself includes HailoRT headers.
+    # PRIVATE only propagates the link requirement, not the include directories, so consumers
+    # that include that header (like main.cpp) fail to find <hailo/genai/llm/llm.hpp> unless
+    # HailoRT happens to also be on a default system include path (true for the apt-installed
+    # h10-hailort package, which is why this went unnoticed; false for HailoRT built into a
+    # custom prefix, e.g. scripts/setup-hailort-linux.sh).
+    PUBLIC HailoRT::libhailort
     PUBLIC nlohmann_json::nlohmann_json
     PUBLIC OpenSSL::SSL
     PUBLIC OpenSSL::Crypto

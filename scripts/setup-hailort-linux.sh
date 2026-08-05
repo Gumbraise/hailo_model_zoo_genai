@@ -4,14 +4,12 @@
 # Distributed under the MIT license (https://opensource.org/licenses/MIT)
 #
 # Builds HailoRT v5.1.1 from source and installs it into an isolated prefix, for CI runners
-# that don't have the HailoRT SDK preinstalled (the 3 GitHub-hosted Ubuntu release jobs).
-#
-# This is NOT used by the Raspberry Pi OS release job: that runner already has HailoRT 5.1.1
-# and a real Hailo-10H device installed via the official Debian package. This script instead
-# builds only the pieces needed to compile and link hailo-ollama against HailoRT --
-# libhailort, its headers, and the CMake package config that `find_package(HailoRT 5 REQUIRED)`
-# consumes -- with no PCIe driver and no examples/tools/tests/bindings, since GitHub-hosted
-# runners have no Hailo hardware and will never run inference.
+# that don't have the HailoRT SDK preinstalled (the GitHub-hosted Linux CI/release jobs; see
+# scripts/setup-hailort-windows.ps1 for the Windows equivalent). This script builds only the
+# pieces needed to compile and link hailo-ollama against HailoRT -- libhailort, its headers,
+# and the CMake package config that `find_package(HailoRT 5 REQUIRED)` consumes -- with no
+# PCIe driver and no examples/tools/tests/bindings, since GitHub-hosted runners have no Hailo
+# hardware and will never run inference.
 #
 # The resulting build is NOT redistributed: hailo-ollama packages built with this script
 # declare no hard apt dependency on a Hailo package (none is publicly installable for generic
@@ -79,11 +77,19 @@ else
     # default changing upstream). Note hailortcli and the driver-free common/hrpc/libhailort
     # subdirectories are NOT gated by any option in this version and always build -- there is
     # nothing to disable there.
+    #
+    # CMAKE_POLICY_VERSION_MINIMUM=3.5: hailortcli (always built, see above) vendors cli11 via
+    # FetchContent, and cli11's own CMakeLists.txt declares a cmake_minimum_required() older
+    # than 3.5. CMake >= 4.0 hard-errors on that (older CMake just warns, which is why this
+    # hasn't surfaced yet on GitHub-hosted Ubuntu runners -- confirmed as a real failure on
+    # windows-latest, which does ship CMake 4.x). Set defensively here too so this script
+    # doesn't silently break the day Ubuntu's preinstalled CMake catches up.
     log "Configuring HailoRT (Release, minimal components, isolated prefix)..."
     cmake -S "${HAILORT_BUILD_DIR}" -B "${HAILORT_BUILD_DIR}/build" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="${HAILORT_INSTALL_PREFIX}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DHAILO_BUILD_EMULATOR=OFF \
         -DHAILO_BUILD_UT=OFF \
         -DHAILO_INTERNAL_BUILD=OFF \

@@ -122,7 +122,9 @@ void GenerationContext::load_model(
             "Failed to create VDevice"
         );
         auto llm_params = hailort::genai::LLMParams();
-        llm_params.set_model(m_last_path, ""s);
+        // set_model() takes const std::string&, not std::filesystem::path -- no implicit
+        // conversion exists between the two, so this needs an explicit .string() call.
+        llm_params.set_model(m_last_path.string(), ""s);
         OATPP_LOGi(
             "GenerationThread",
             "replacing model to {}",

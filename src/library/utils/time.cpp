@@ -28,7 +28,14 @@ std::string to_iso_8601(
     // e.g. 2016-08-30T08:18:51
     std::ostringstream stream;
     struct tm buf;
-    stream << std::put_time(gmtime_r(&epoch_seconds, &buf), "%FT%T");
+    // gmtime_r is POSIX-only; MSVC provides gmtime_s instead, with reversed (dest, source)
+    // argument order and no returned pointer, so we assemble the equivalent by hand.
+#ifdef _WIN32
+    gmtime_s(&buf, &epoch_seconds);
+#else
+    gmtime_r(&epoch_seconds, &buf);
+#endif
+    stream << std::put_time(&buf, "%FT%T");
 
     // If we now convert back to a time_point we will get the time truncated
     // to whole seconds

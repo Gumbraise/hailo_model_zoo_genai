@@ -1,0 +1,100 @@
+# Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
+# Distributed under the MIT license (https://opensource.org/licenses/MIT)
+#
+# Fast build+test feedback on every push and pull request. Never packages, never publishes --
+# see .github/workflows/release.yml for that. Matrix mirrors the release workflow's 3 supported
+# targets (Linux amd64, Linux arm64, Windows x86_64), all on GitHub-hosted runners, so a
+# cross-target/cross-arch regression is caught here rather than only during a manual release.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            name: linux, amd64
+          - os: ubuntu-24.04-arm
+            name: linux, arm64
+          - os: windows-latest
+            name: windows, x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build git pkg-config libssl-dev
+
+      - name: Cache HailoRT v5.1.1 source build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hailort-5.1.1
+          key: hailort-v5.1.1-${{ matrix.os }}-${{ hashFiles('scripts/setup-hailort-linux.sh', 'scripts/setup-hailort-windows.ps1') }}
+
+      - name: Build HailoRT v5.1.1 from source (Linux; not used for real inference -- see script header)
+        if: runner.os == 'Linux'
+        run: scripts/setup-hailort-linux.sh
+
+      - name: Build HailoRT v5.1.1 from source (Windows; not used for real inference -- see script header)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/setup-hailort-windows.ps1
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/hailort-5.1.1" \
+            -DHAILO_BUILD_UT=ON
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build `
+            -DCMAKE_PREFIX_PATH="$env:RUNNER_TEMP\hailort-5.1.1" `
+            -DHAILO_BUILD_UT=ON
+
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit tests (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if [ -d test ]; then
+            ctest --test-dir build --output-on-failure
+          else
+            echo "::warning::No test/ directory on this branch; skipping unit tests."
+          fi
+
+      - name: Run unit tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Test-Path test) {
+            ctest --test-dir build -C Release --output-on-failure
+          } else {
+            Write-Host "::warning::No test/ directory on this branch; skipping unit tests."
+          }

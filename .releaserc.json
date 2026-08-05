@@ -27,6 +27,7 @@
       {
         "assets": [
           { "path": "dist/*.deb", "label": "Debian packages" },
+          { "path": "dist/*.zip", "label": "Windows archive" },
           { "path": "dist/SHA256SUMS", "label": "SHA256 checksums" }
         ]
       }

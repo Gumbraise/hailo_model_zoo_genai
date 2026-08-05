@@ -5,19 +5,14 @@
 # but it immediately returns unless -DHAILO_OLLAMA_ENABLE_PACKAGING=ON is set, so normal
 # development configures are unaffected by the packaging settings below.
 #
-# Driven by three CI-supplied cache variables (all have fallbacks so a manual
+# Driven by two CI-supplied cache variables (both have fallbacks so a manual
 # `cmake -DHAILO_OLLAMA_ENABLE_PACKAGING=ON` still produces a sensible package):
 #   HAILO_OLLAMA_PACKAGE_VERSION - e.g. "5.4.0"                 (falls back to PROJECT_VERSION)
 #   HAILO_OLLAMA_DEB_ARCH        - "amd64" or "arm64"           (falls back to dpkg's own arch)
-#   HAILO_OLLAMA_DEB_DISTRO      - e.g. "ubuntu22.04", "rpi-trixie" (falls back to "unknown")
 #
-# HailoRT is intentionally NOT declared as a hard Depends here for every target: on the
-# Raspberry Pi OS package, h10-hailort is genuinely apt-installed on the build runner, so
-# CPACK_DEBIAN_PACKAGE_SHLIBDEPS resolves it correctly via dpkg's own database (and the
-# release workflow additionally verifies and, if needed, pins it explicitly via
-# CPACK_DEBIAN_PACKAGE_DEPENDS *before* including this file for that job). On the 3
-# GitHub-hosted Ubuntu jobs, HailoRT is compiled from source into a prefix dpkg has never
-# heard of, so shlibdeps correctly finds nothing to depend on for it -- see the long
+# HailoRT is intentionally NOT declared as a hard Depends here: both Linux release targets
+# (amd64, arm64) compile HailoRT from source into a prefix dpkg has never heard of, so
+# CPACK_DEBIAN_PACKAGE_SHLIBDEPS correctly finds nothing to depend on for it -- see the long
 # description below, which documents the runtime requirement instead of fabricating a
 # dependency on a package that isn't publicly installable for generic Ubuntu.
 
@@ -42,10 +37,6 @@ if(NOT DEFINED HAILO_OLLAMA_DEB_ARCH OR HAILO_OLLAMA_DEB_ARCH STREQUAL "")
     endif()
 endif()
 
-if(NOT DEFINED HAILO_OLLAMA_DEB_DISTRO OR HAILO_OLLAMA_DEB_DISTRO STREQUAL "")
-    set(HAILO_OLLAMA_DEB_DISTRO "unknown")
-endif()
-
 set(CPACK_PACKAGE_NAME "hailo-ollama")
 set(CPACK_PACKAGE_VERSION "${HAILO_OLLAMA_PACKAGE_VERSION}")
 set(CPACK_PACKAGE_VENDOR "Hailo Technologies Ltd.")
@@ -60,7 +51,7 @@ set(CPACK_GENERATOR "DEB")
 set(CPACK_DEBIAN_PACKAGE_NAME "hailo-ollama")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${HAILO_OLLAMA_DEB_ARCH}")
 set(CPACK_DEBIAN_FILE_NAME
-    "hailo-ollama_${HAILO_OLLAMA_PACKAGE_VERSION}-1+${HAILO_OLLAMA_DEB_DISTRO}_${HAILO_OLLAMA_DEB_ARCH}.deb"
+    "hailo-ollama_${HAILO_OLLAMA_PACKAGE_VERSION}-1_${HAILO_OLLAMA_DEB_ARCH}.deb"
 )
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_SECTION "net")
