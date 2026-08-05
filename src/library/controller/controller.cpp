@@ -272,8 +272,10 @@ std::shared_ptr<oat::OutgoingResponse> MyController::handle_completion(
             // Not a bare `0L`: an integer literal 0 is a null-pointer-constant, so it's
             // ambiguous between oatpp::Int64's operator=(v_int64) and operator=(nullptr_t) --
             // this only shows up under MSVC, where `long` (32-bit) isn't an exact match for
-            // v_int64 (64-bit) the way it is on LP64 Linux, so the two overloads tie.
-            choice->index = static_cast<oatpp::v_int64>(0);
+            // v_int64 (64-bit) the way it is on LP64 Linux, so the two overloads tie. v_int64
+            // (unlike e.g. oatpp::v_io_size) is a global-namespace typedef in oatpp/Environment.hpp,
+            // not oatpp::v_int64.
+            choice->index = static_cast<v_int64>(0);
             choice->finish_reason = std::move(stop_reason);
             choice->message = message;
 
