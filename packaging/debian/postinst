@@ -1,0 +1,22 @@
+#!/bin/sh
+# Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
+# Distributed under the MIT license (https://opensource.org/licenses/MIT)
+#
+# Debian maintainer script (CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA), not debhelper-generated.
+set -e
+
+case "$1" in
+    configure)
+        if ! getent passwd hailo-ollama >/dev/null 2>&1; then
+            adduser --system --group --no-create-home --home /nonexistent \
+                --shell /usr/sbin/nologin hailo-ollama
+        fi
+
+        # Installable, not auto-started: intentionally no `systemctl enable`/`start` here.
+        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+esac
+
+exit 0
