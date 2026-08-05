@@ -369,8 +369,8 @@ jobs:
           cmake -DCPACK_DEBIAN_PACKAGE_DEPENDS="${HAILO_OLLAMA_DEB_DEPENDS:-}" .
           cpack -G DEB
 
-      # 11. Validate the package: dpkg-deb, lintian (hard gate on this job -- unlike the 3
-      # Ubuntu jobs, this is the mandatory release target).
+      # 11. Validate the package: dpkg-deb, lintian (non-blocking for now -- review warnings in logs
+      # and tighten to a hard gate once lintian findings are triaged for real builds).
       - name: Inspect and validate package
         run: |
           deb_file=$(find build-release -maxdepth 1 -name '*.deb')

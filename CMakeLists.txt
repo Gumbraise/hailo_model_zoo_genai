@@ -26,10 +26,9 @@ if(HAILO_BUILD_UT)
     endif()
 endif()
 
-# This version of the project predates `cmake --install` support (added in v5.3.0): there were
-# no install() rules at all at the v5.1.1 tag this branch is based on. Added here specifically
-# to support Debian packaging (see cmake/packaging.cmake) -- also usable directly for a plain
-# `cmake --install` from-source install.
+# This branch/tag originally had no install() rules at all (at the v5.1.1 tag this branch is based on).
+# Install rules are added here to support Debian packaging (see cmake/packaging.cmake) and to
+# make `cmake --install` produce a usable from-source install.
 install(TARGETS hailo-ollama
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
@@ -45,6 +44,13 @@ install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
     DESTINATION ${CMAKE_INSTALL_DOCDIR}
     RENAME copyright
 )
+# Deliberately NOT ${CMAKE_INSTALL_LIBDIR}/systemd/system: on Debian/Ubuntu, GNUInstallDirs
+# only redirects CMAKE_INSTALL_LIBDIR to the multiarch-suffixed path (e.g.
+# lib/x86_64-linux-gnu) when CMAKE_INSTALL_PREFIX is exactly "/usr" -- a config this project
+# doesn't currently set, so today the two are equivalent, but systemd never scans a
+# multiarch-suffixed lib dir for unit files regardless of prefix. Using CMAKE_INSTALL_LIBDIR
+# here would silently break `systemctl` discovery the day CMAKE_INSTALL_PREFIX=/usr is added
+# for an unrelated reason. lib/systemd/system is the correct location unconditionally.
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/systemd/hailo-ollama.service
     DESTINATION lib/systemd/system
 )

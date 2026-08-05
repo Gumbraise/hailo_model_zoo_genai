@@ -1,9 +1,9 @@
 # Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
 # Distributed under the MIT license (https://opensource.org/licenses/MIT)
 #
-# CPack Debian packaging configuration. Included from the root CMakeLists.txt only when
-# -DHAILO_OLLAMA_ENABLE_PACKAGING=ON is passed, so normal development configures are
-# completely unaffected by this file.
+# CPack Debian packaging configuration. This file is included from the root CMakeLists.txt,
+# but it immediately returns unless -DHAILO_OLLAMA_ENABLE_PACKAGING=ON is set, so normal
+# development configures are unaffected by the packaging settings below.
 #
 # Driven by three CI-supplied cache variables (all have fallbacks so a manual
 # `cmake -DHAILO_OLLAMA_ENABLE_PACKAGING=ON` still produces a sensible package):
