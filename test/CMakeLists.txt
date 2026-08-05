@@ -6,6 +6,7 @@
 add_executable(hailo-ollama-test
     dto_tools_test.cpp
     error_handler_test.cpp
+    error_handler_integration_test.cpp
     ${PROJECT_SOURCE_DIR}/src/library/controller/error_handler.cpp
 )
 
