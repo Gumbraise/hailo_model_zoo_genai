@@ -133,6 +133,7 @@ TEST(OllamaErrorHandlerIntegrationTest, MalformedToolsFieldReturnsHttp400OverRea
 
     const std::string response = future.get();
     ASSERT_FALSE(response.empty()) << "no response received from the in-process server";
-    EXPECT_EQ(response.compare(0, "HTTP/1.1 400".size(), "HTTP/1.1 400"), 0)
+    const std::string expected_status_line = "HTTP/1.1 400";
+    EXPECT_EQ(response.compare(0, expected_status_line.size(), expected_status_line), 0)
         << "expected an HTTP 400 status line, got:\n" << response;
 }
