@@ -13,6 +13,11 @@ set(CMAKE_CXX_STANDARD 17)
 find_package(OpenSSL REQUIRED)
 find_package(HailoRT 5 REQUIRED)
 
+if(MSVC)
+    # Prevent Windows headers from defining min/max and other problematic macros
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+
 add_subdirectory(src)
 add_subdirectory(thirdparty)
 
