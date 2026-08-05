@@ -1,0 +1,19 @@
+#!/bin/sh
+# Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
+# Distributed under the MIT license (https://opensource.org/licenses/MIT)
+#
+# Debian maintainer script (CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA), not debhelper-generated.
+set -e
+
+case "$1" in
+    purge|remove)
+        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+esac
+
+# Deliberately not removing the hailo-ollama system user here: Debian policy leans towards
+# leaving system users in place on purge unless there's a strong reason to reclaim the UID.
+
+exit 0

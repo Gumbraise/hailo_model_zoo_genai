@@ -1,0 +1,18 @@
+# Build directories
+build/
+build-*/
+external/
+
+# CPack output
+dist/
+*.deb
+
+# Node (semantic-release tooling)
+node_modules/
+.semantic-release-version
+
+# Editors/OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

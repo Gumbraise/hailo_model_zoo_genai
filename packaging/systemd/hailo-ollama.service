@@ -1,0 +1,21 @@
+[Unit]
+Description=Hailo Ollama server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hailo-ollama
+Group=hailo-ollama
+# TODO(release owner, before first production install): confirm whether hailo-ollama needs
+# hardware group access to talk to the Hailo-10H device. Check `ls -l /dev/hailo*` on your
+# Pi -- if it's owned by a group other than root (e.g. `hailo`, `plugdev`, `video`), either
+# uncomment and set the line below, or add that group during postinst's `adduser` call
+# instead (see packaging/debian/postinst).
+#SupplementaryGroups=hailo
+ExecStart=/usr/bin/hailo-ollama
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,426 @@
+# Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
+# Distributed under the MIT license (https://opensource.org/licenses/MIT)
+#
+# Manual release pipeline. Never runs on pull_request or push -- workflow_dispatch only, so a
+# release is always a deliberate, human-triggered action.
+#
+# Produces (this phase; see "Known gaps" below):
+#   hailo-ollama_<version>-1+ubuntu22.04_amd64.deb
+#   hailo-ollama_<version>-1+ubuntu24.04_amd64.deb
+#   hailo-ollama_<version>-1+ubuntu24.04_arm64.deb   (generic Ubuntu ARM64 -- NOT Raspberry Pi OS)
+#   hailo-ollama_<version>-1+rpi-<codename>_arm64.deb (Raspberry Pi OS -- the mandatory target)
+#   SHA256SUMS
+# attached to a GitHub Release created by semantic-release from Conventional Commits on main.
+#
+# Known gaps in this phase (see the release-packaging plan for the discussion):
+#   - No Windows .zip target: no self-hosted Windows runner and no verified HailoRT-Windows
+#     download source exist yet. Not fabricated as a placeholder; this workflow simply doesn't
+#     build one. publish-release does not require it.
+#   - The 3 GitHub-hosted Ubuntu jobs build HailoRT 5.1.1 from source (scripts/setup-hailort-linux.sh)
+#     into an unmanaged prefix; those .deb packages therefore do NOT declare a hard dependency
+#     on a Hailo package (none is publicly apt-installable for generic Ubuntu) and instead
+#     document the runtime requirement. Only the Raspberry Pi OS package -- built against the
+#     real, apt-installed h10-hailort -- gets a verified dependency line.
+
+name: Release
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  determine-version:
+    name: Determine next version (semantic-release dry-run)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.dry-run.outputs.version }}
+      release-needed: ${{ steps.dry-run.outputs.release-needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      - name: Compute next version without publishing
+        id: dry-run
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -f .semantic-release-version
+          npx semantic-release --dry-run
+          if [ -f .semantic-release-version ]; then
+            version="$(cat .semantic-release-version)"
+            echo "Next version: $version"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "release-needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No releasable Conventional Commits since the last release; nothing to build or publish."
+            echo "release-needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-deb-ubuntu:
+    name: "Build .deb (${{ matrix.distro }}, ${{ matrix.arch }})"
+    needs: determine-version
+    if: needs.determine-version.outputs.release-needed == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: amd64
+            distro: ubuntu22.04
+          - os: ubuntu-24.04
+            arch: amd64
+            distro: ubuntu24.04
+          # Generic Ubuntu ARM64 build. This is NOT a Raspberry Pi OS build and must never be
+          # presented as one -- see build-deb-raspios below for the actual Raspberry Pi target.
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            distro: ubuntu24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build git pkg-config libssl-dev lintian
+
+      - name: Cache HailoRT v5.1.1 source build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hailort-5.1.1
+          key: hailort-v5.1.1-${{ matrix.distro }}-${{ matrix.arch }}-${{ hashFiles('scripts/setup-hailort-linux.sh') }}
+
+      - name: Build HailoRT v5.1.1 from source (not used for real inference -- see script header)
+        run: scripts/setup-hailort-linux.sh
+
+      - name: Configure
+        run: |
+          cmake -S . -B build-release \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/hailort-5.1.1" \
+            -DHAILO_BUILD_UT=ON \
+            -DHAILO_OLLAMA_ENABLE_PACKAGING=ON \
+            -DHAILO_OLLAMA_PACKAGE_VERSION="${{ needs.determine-version.outputs.version }}" \
+            -DHAILO_OLLAMA_DEB_ARCH="${{ matrix.arch }}" \
+            -DHAILO_OLLAMA_DEB_DISTRO="${{ matrix.distro }}"
+
+      - name: Build
+        run: cmake --build build-release --parallel "$(nproc)"
+
+      - name: Run unit tests (if present on this branch)
+        run: |
+          if [ -d test ]; then
+            ctest --test-dir build-release --output-on-failure
+          else
+            echo "::warning::No test/ directory on this branch yet; skipping unit tests."
+          fi
+
+      - name: Package (.deb)
+        working-directory: build-release
+        run: cpack -G DEB
+
+      - name: Inspect package (dpkg-deb)
+        run: |
+          deb_file=$(find build-release -maxdepth 1 -name '*.deb')
+          echo "Built: $deb_file"
+          echo "$deb_file" > /tmp/deb_file_path.txt
+          dpkg-deb --info "$deb_file"
+          echo "---"
+          dpkg-deb --contents "$deb_file"
+
+      - name: lintian
+        run: |
+          deb_file="$(cat /tmp/deb_file_path.txt)"
+          # Not a hard gate yet: this is the first real packaging pipeline for this project and
+          # lintian's findings haven't been triaged against a real build. Printed prominently in
+          # the log for review; tighten to a hard failure once known findings are addressed.
+          lintian "$deb_file" || echo "::warning::lintian reported findings above -- review before the next release."
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hailo-ollama-deb-${{ matrix.distro }}-${{ matrix.arch }}
+          path: build-release/*.deb
+          if-no-files-found: error
+
+  build-deb-raspios:
+    name: Build .deb (Raspberry Pi OS, arm64, self-hosted)
+    needs: determine-version
+    if: needs.determine-version.outputs.release-needed == 'true'
+    # This job must ONLY run from this manually-triggered workflow (workflow_dispatch, see the
+    # top-level `on:` above) -- never on a pull_request or an unapproved push. It is the only
+    # job in the only workflow in this repository, so that constraint is structural, not just a
+    # convention.
+    runs-on: [self-hosted, linux, ARM64, raspberry-pi-5, raspberry-pi-os, hailo-10h, hailort-5.1.1]
+    env:
+      HAILO_OLLAMA_SMOKE_TEST_PORT: 18765
+      # Prerequisite on this runner, same tier as HailoRT/hardware itself: the model used by
+      # the hardware smoke test below must already be pulled (`hailo-ollama` model pulls are
+      # multi-GB and are deliberately not triggered by this workflow).
+      HAILO_OLLAMA_SMOKE_TEST_MODEL: qwen2.5-instruct:1.5b
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. Verify the host is a Raspberry Pi 5
+      - name: Verify host is a Raspberry Pi 5
+        run: |
+          model="$(tr -d '\0' < /proc/device-tree/model || true)"
+          echo "Device model: ${model:-<unreadable>}"
+          case "$model" in
+            *"Raspberry Pi 5"*) ;;
+            *) echo "::error::Expected a Raspberry Pi 5, got: ${model:-<unreadable>}"; exit 1 ;;
+          esac
+
+      # 2. Show /etc/os-release, uname -m, glibc version
+      - name: Show host information
+        run: |
+          echo "--- /etc/os-release ---"
+          cat /etc/os-release
+          echo "--- uname -m ---"
+          uname -m
+          echo "--- glibc version ---"
+          ldd --version | head -n1
+
+      # 3. Verify Raspberry Pi OS 64-bit
+      - name: Verify Raspberry Pi OS 64-bit
+        run: |
+          . /etc/os-release
+          [ "${ID:-}" = "debian" ] || { echo "::error::Expected a Debian-based OS (Raspberry Pi OS), ID=${ID:-<unset>}"; exit 1; }
+          arch="$(uname -m)"
+          [ "$arch" = "aarch64" ] || { echo "::error::Expected 64-bit (aarch64), got $arch"; exit 1; }
+          model="$(tr -d '\0' < /proc/device-tree/model || true)"
+          case "$model" in
+            *"Raspberry Pi"*) ;;
+            *) echo "::error::/proc/device-tree/model does not report a Raspberry Pi: ${model:-<unreadable>}"; exit 1 ;;
+          esac
+          echo "Confirmed: 64-bit Raspberry Pi OS."
+
+      # 4. Verify Debian architecture is arm64
+      - name: Verify Debian architecture is arm64
+        run: |
+          arch="$(dpkg --print-architecture)"
+          echo "dpkg architecture: $arch"
+          [ "$arch" = "arm64" ] || { echo "::error::Expected dpkg architecture arm64, got $arch"; exit 1; }
+
+      # 5. Verify HailoRT 5.1.1 and Hailo-10H are available
+      - name: Verify HailoRT 5.1.1 and Hailo-10H device
+        run: |
+          hailort_version="$(dpkg-query -W -f='${Version}' h10-hailort 2>/dev/null || true)"
+          echo "h10-hailort version: ${hailort_version:-<not installed>}"
+          case "$hailort_version" in
+            5.1.*) ;;
+            *) echo "::error::h10-hailort 5.1.x not installed (found: ${hailort_version:-none})"; exit 1 ;;
+          esac
+          hailortcli fw-control identify
+
+      # 6. Compute the Raspberry Pi OS distro suffix from /etc/os-release (never hardcoded)
+      - name: Determine distro suffix
+        id: distro
+        run: |
+          . /etc/os-release
+          codename="${VERSION_CODENAME:-unknown}"
+          echo "Using distro suffix: rpi-${codename}"
+          echo "distro=rpi-${codename}" >> "$GITHUB_OUTPUT"
+
+      # 6 (cont'd). Compile the project in Release mode. No scripts/setup-hailort-linux.sh here
+      # -- this runner already has the real HailoRT 5.1.1 + Hailo-10H stack installed via apt.
+      - name: Configure
+        run: |
+          cmake -S . -B build-release \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHAILO_BUILD_UT=ON \
+            -DHAILO_OLLAMA_ENABLE_PACKAGING=ON \
+            -DHAILO_OLLAMA_PACKAGE_VERSION="${{ needs.determine-version.outputs.version }}" \
+            -DHAILO_OLLAMA_DEB_ARCH=arm64 \
+            -DHAILO_OLLAMA_DEB_DISTRO="${{ steps.distro.outputs.distro }}"
+
+      - name: Build
+        run: cmake --build build-release --parallel "$(nproc)"
+
+      # 7. Run unit tests
+      - name: Run unit tests (if present on this branch)
+        run: |
+          if [ -d test ]; then
+            ctest --test-dir build-release --output-on-failure
+          else
+            echo "::warning::No test/ directory on this branch yet; skipping unit tests."
+          fi
+
+      # Verify the freshly-built binary actually links against the real, apt-installed
+      # h10-hailort (not the generic `hailort` package) -- a hard gate, run before packaging so
+      # a bad dependency resolution fails fast rather than after producing a .deb.
+      - name: Verify HailoRT dependency resolution
+        run: |
+          scripts/verify-hailo-dependency.sh build-release/src/apps/server/hailo-ollama
+          echo "HAILO_OLLAMA_BUILD_INFO<<EOF" >> "$GITHUB_ENV"
+          cat BUILD_INFO.txt >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+
+      # 8. + 9. Launch the freshly-built binary temporarily (does not touch any installed
+      # service) and exercise /api/chat.
+      - name: Hardware smoke test (/api/chat)
+        run: |
+          binary="build-release/src/apps/server/hailo-ollama"
+          [ -x "$binary" ] || { echo "::error::binary not found or not executable: $binary"; exit 1; }
+
+          OLLAMA_HOST="127.0.0.1:${HAILO_OLLAMA_SMOKE_TEST_PORT}" "$binary" &
+          server_pid=$!
+          echo "server_pid=$server_pid" >> "$GITHUB_ENV"
+          echo "Started temporary server, pid=$server_pid, port=${HAILO_OLLAMA_SMOKE_TEST_PORT}"
+
+          base="http://127.0.0.1:${HAILO_OLLAMA_SMOKE_TEST_PORT}"
+          for i in $(seq 1 30); do
+            curl -sf "$base/api/version" >/dev/null 2>&1 && break
+            sleep 1
+          done
+
+          model="${HAILO_OLLAMA_SMOKE_TEST_MODEL}"
+
+          echo "--- plain /api/chat (expect 200) ---"
+          code=$(curl -sS -o /tmp/resp-plain.json -w '%{http_code}' "$base/api/chat" \
+            -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$model\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"Bonjour\"}]}")
+          cat /tmp/resp-plain.json; echo
+          [ "$code" = "200" ] || { echo "::error::plain /api/chat expected HTTP 200, got $code"; exit 1; }
+
+          echo "--- tools: [] (expect 200) ---"
+          code=$(curl -sS -o /tmp/resp-empty-tools.json -w '%{http_code}' "$base/api/chat" \
+            -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$model\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"Bonjour\"}],\"tools\":[]}")
+          cat /tmp/resp-empty-tools.json; echo
+          [ "$code" = "200" ] || { echo "::error::tools:[] /api/chat expected HTTP 200, got $code"; exit 1; }
+
+          echo "--- tools: \"oops\" (expect 400) ---"
+          code=$(curl -sS -o /tmp/resp-bad-tools.json -w '%{http_code}' "$base/api/chat" \
+            -H 'Content-Type: application/json' \
+            -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Bonjour\"}],\"tools\":\"oops\"}")
+          cat /tmp/resp-bad-tools.json; echo
+          [ "$code" = "400" ] || { echo "::error::tools:\"oops\" /api/chat expected HTTP 400, got $code"; exit 1; }
+
+          echo "All hardware smoke tests passed."
+
+      # 10. Build the .deb, with the HailoRT dependency line computed above.
+      - name: Package (.deb)
+        working-directory: build-release
+        run: |
+          cmake -DCPACK_DEBIAN_PACKAGE_DEPENDS="${HAILO_OLLAMA_DEB_DEPENDS:-}" .
+          cpack -G DEB
+
+      # 11. Validate the package: dpkg-deb, lintian (non-blocking for now -- review warnings in logs
+      # and tighten to a hard gate once lintian findings are triaged for real builds).
+      - name: Inspect and validate package
+        run: |
+          deb_file=$(find build-release -maxdepth 1 -name '*.deb')
+          echo "Built: $deb_file"
+          echo "$deb_file" > /tmp/deb_file_path.txt
+          dpkg-deb --info "$deb_file"
+          echo "---"
+          dpkg-deb --contents "$deb_file"
+          echo "---"
+          lintian "$deb_file" || echo "::warning::lintian reported findings above -- review before the next release."
+
+      - name: Test unpack in a throwaway root (does not touch the real system)
+        run: |
+          deb_file="$(cat /tmp/deb_file_path.txt)"
+          test_root="$(mktemp -d)"
+          echo "Test-unpacking into: $test_root"
+          dpkg-deb -x "$deb_file" "$test_root"
+          find "$test_root" -maxdepth 4
+          rm -rf "$test_root"
+
+      # 12. Upload the artifact
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hailo-ollama-deb-raspios-arm64
+          path: build-release/*.deb
+          if-no-files-found: error
+
+      # 13. Cleanup, runs even if earlier steps failed.
+      - name: Clean up temporary server process
+        if: always()
+        run: |
+          if [ -n "${server_pid:-}" ] && kill -0 "$server_pid" 2>/dev/null; then
+            echo "Stopping temporary server (pid=$server_pid)..."
+            kill "$server_pid" || true
+            wait "$server_pid" 2>/dev/null || true
+          fi
+          rm -f /tmp/resp-plain.json /tmp/resp-empty-tools.json /tmp/resp-bad-tools.json /tmp/deb_file_path.txt
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [determine-version, build-deb-ubuntu, build-deb-raspios]
+    if: needs.determine-version.outputs.release-needed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      - name: Configure git identity for the release commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: hailo-ollama-deb-*
+          merge-multiple: true
+
+      - name: List downloaded artifacts
+        run: ls -la dist/
+
+      # Publication must fail if the Raspberry Pi OS package is missing -- it's the mandatory
+      # target per the release requirements.
+      - name: Verify Raspberry Pi OS package is present (hard gate)
+        run: |
+          if ! ls dist/hailo-ollama_*+rpi-*_arm64.deb >/dev/null 2>&1; then
+            echo "::error::Raspberry Pi OS .deb is missing from dist/ -- refusing to publish a release without it."
+            exit 1
+          fi
+          echo "Raspberry Pi OS package found:"
+          ls dist/hailo-ollama_*+rpi-*_arm64.deb
+
+      - name: Verify all four .deb targets are present
+        run: |
+          count=$(ls dist/*.deb 2>/dev/null | wc -l)
+          echo "Found $count .deb package(s) in dist/"
+          [ "$count" -ge 4 ] || {
+            echo "::error::Expected 4 .deb packages (ubuntu22.04/amd64, ubuntu24.04/amd64, ubuntu24.04/arm64, raspios/arm64), found $count."
+            exit 1
+          }
+
+      - name: Generate SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+
+      # Creates the git tag, the GitHub Release, uploads dist/*.deb + dist/SHA256SUMS (see
+      # .releaserc.json), and pushes the CHANGELOG.md update back to main. Not a dry run.
+      - name: Publish release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release
