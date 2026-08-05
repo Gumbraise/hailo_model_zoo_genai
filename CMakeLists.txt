@@ -46,7 +46,7 @@ install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
     RENAME copyright
 )
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/systemd/hailo-ollama.service
-    DESTINATION lib/systemd/system
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/system
 )
 
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/packaging.cmake)
