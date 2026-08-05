@@ -2,7 +2,8 @@
 # Distributed under the MIT license (https://opensource.org/licenses/MIT)
 #
 # Manual release pipeline. Never runs on pull_request or push -- workflow_dispatch only, so a
-# release is always a deliberate, human-triggered action.
+# release is always a deliberate, human-triggered action. See .github/workflows/ci.yml for the
+# build+test pipeline that runs on every push/PR; that one never publishes anything.
 #
 # Produces (this phase; see "Known gaps" below):
 #   hailo-ollama_<version>-1+ubuntu22.04_amd64.deb
@@ -10,7 +11,13 @@
 #   hailo-ollama_<version>-1+ubuntu24.04_arm64.deb   (generic Ubuntu ARM64 -- NOT Raspberry Pi OS)
 #   hailo-ollama_<version>-1+rpi-<codename>_arm64.deb (Raspberry Pi OS -- the mandatory target)
 #   SHA256SUMS
-# attached to a GitHub Release created by semantic-release from Conventional Commits on main.
+# attached to a GitHub Release.
+#
+# Version: by default (leave the `version` input empty when triggering), semantic-release
+# computes the next version automatically from Conventional Commits since the last tag, and
+# skips the release entirely if there's nothing releasable. Pass `version` explicitly (e.g.
+# "5.2.0") to force that exact version instead -- see determine-version's "manual" vs "auto"
+# mode, and publish-release's two mutually-exclusive publish steps.
 #
 # Known gaps in this phase (see the release-packaging plan for the discussion):
 #   - No Windows .zip target: no self-hosted Windows runner and no verified HailoRT-Windows
@@ -25,7 +32,15 @@
 name: Release
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Optional: force this exact release version (SemVer, e.g. "5.2.0"), bypassing
+          semantic-release's automatic computation from commit messages. Leave empty to
+          let semantic-release determine the next version from Conventional Commits.
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -36,24 +51,45 @@ concurrency:
 
 jobs:
   determine-version:
-    name: Determine next version (semantic-release dry-run)
+    name: Determine version (manual input or semantic-release dry-run)
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.dry-run.outputs.version }}
-      release-needed: ${{ steps.dry-run.outputs.release-needed }}
+      version: ${{ steps.resolve.outputs.version }}
+      release-needed: ${{ steps.resolve.outputs.release-needed }}
+      mode: ${{ steps.resolve.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      - name: Validate manually-provided version, if given
+        id: manual
+        run: |
+          version="${{ inputs.version }}"
+          if [ -n "$version" ]; then
+            if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+              echo "::error::'$version' is not a valid SemVer version (expected e.g. 5.2.0)."
+              exit 1
+            fi
+            if git rev-parse "v$version" >/dev/null 2>&1; then
+              echo "::error::tag v$version already exists -- refusing to reuse it."
+              exit 1
+            fi
+            echo "Using manually-specified version: $version"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-node@v4
+        if: steps.manual.outputs.version == ''
         with:
           node-version: 20
 
       - run: npm ci
+        if: steps.manual.outputs.version == ''
 
-      - name: Compute next version without publishing
-        id: dry-run
+      - name: Compute next version via semantic-release (only when no manual version was given)
+        id: auto
+        if: steps.manual.outputs.version == ''
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -61,12 +97,25 @@ jobs:
           npx semantic-release --dry-run
           if [ -f .semantic-release-version ]; then
             version="$(cat .semantic-release-version)"
-            echo "Next version: $version"
+            echo "Next version (semantic-release): $version"
             echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve final version/mode
+        id: resolve
+        run: |
+          if [ -n "${{ steps.manual.outputs.version }}" ]; then
+            echo "version=${{ steps.manual.outputs.version }}" >> "$GITHUB_OUTPUT"
             echo "release-needed=true" >> "$GITHUB_OUTPUT"
+            echo "mode=manual" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ steps.auto.outputs.version }}" ]; then
+            echo "version=${{ steps.auto.outputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "release-needed=true" >> "$GITHUB_OUTPUT"
+            echo "mode=auto" >> "$GITHUB_OUTPUT"
           else
-            echo "No releasable Conventional Commits since the last release; nothing to build or publish."
+            echo "No releasable Conventional Commits since the last release, and no manual version given; nothing to build or publish."
             echo "release-needed=false" >> "$GITHUB_OUTPUT"
+            echo "mode=none" >> "$GITHUB_OUTPUT"
           fi
 
   build-deb-ubuntu:
@@ -371,11 +420,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Node/semantic-release are only needed in automatic mode; manual mode only needs git
+      # and the `gh` CLI, both already present on GitHub-hosted runners.
       - uses: actions/setup-node@v4
+        if: needs.determine-version.outputs.mode == 'auto'
         with:
           node-version: 20
 
       - run: npm ci
+        if: needs.determine-version.outputs.mode == 'auto'
 
       - name: Configure git identity for the release commit
         run: |
@@ -418,9 +471,49 @@ jobs:
           sha256sum *.deb > SHA256SUMS
           cat SHA256SUMS
 
-      # Creates the git tag, the GitHub Release, uploads dist/*.deb + dist/SHA256SUMS (see
-      # .releaserc.json), and pushes the CHANGELOG.md update back to main. Not a dry run.
-      - name: Publish release
+      # Automatic mode: semantic-release creates the git tag, the GitHub Release, uploads
+      # dist/*.deb + dist/SHA256SUMS (see .releaserc.json), and pushes the CHANGELOG.md update
+      # back to main. Not a dry run.
+      - name: Publish release (automatic mode)
+        if: needs.determine-version.outputs.mode == 'auto'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx semantic-release
+
+      # Manual mode: a specific version was forced via the workflow_dispatch input, bypassing
+      # semantic-release's own version computation entirely (it has no supported way to force
+      # an arbitrary absolute version -- it only knows how to increment from the last tag). Do
+      # by hand what semantic-release's changelog/git/github plugins do automatically: prepend
+      # a changelog entry, commit it, tag, and create the release with the same assets.
+      - name: Publish release (manual version)
+        if: needs.determine-version.outputs.mode == 'manual'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${{ needs.determine-version.outputs.version }}"
+          tag="v${version}"
+
+          last_tag="$(git describe --tags --abbrev=0 2>/dev/null || echo '')"
+          {
+            echo "## ${version}"
+            echo
+            if [ -n "$last_tag" ]; then
+              git log "${last_tag}..HEAD" --pretty='* %s (%h)'
+            else
+              git log --pretty='* %s (%h)'
+            fi
+          } > release-notes.md
+          echo "--- release notes ---"
+          cat release-notes.md
+
+          { cat release-notes.md; echo; cat CHANGELOG.md; } > CHANGELOG.md.new
+          mv CHANGELOG.md.new CHANGELOG.md
+          git add CHANGELOG.md
+          git commit -m "chore(release): ${version} [skip ci]"
+          git tag "$tag"
+          git push origin HEAD:"${{ github.ref_name }}" "$tag"
+
+          gh release create "$tag" \
+            --title "$tag" \
+            --notes-file release-notes.md \
+            dist/*.deb dist/SHA256SUMS
