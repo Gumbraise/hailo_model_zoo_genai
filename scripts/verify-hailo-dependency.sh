@@ -41,11 +41,14 @@ fail() {
 [[ -f "${BINARY}" ]] || fail "binary not found: ${BINARY}"
 
 log "Resolving libhailort via ldd on: ${BINARY}"
-HAILORT_LIBRARY="$(ldd "${BINARY}" | awk '/libhailort/ { print $3; exit }')"
+hailort_line="$(ldd "${BINARY}" | awk '/libhailort/ { print; exit }')"
+HAILORT_LIBRARY="$(awk '{ print $3 }' <<<"${hailort_line}")"
 log "HailoRT library: ${HAILORT_LIBRARY:-<none found>}"
 
-[[ -n "${HAILORT_LIBRARY}" ]] \
+[[ -n "${hailort_line}" ]] \
     || fail "libhailort not found in 'ldd ${BINARY}' output -- binary is not linked against HailoRT."
+[[ "${HAILORT_LIBRARY}" != "not" ]] \
+    || fail "libhailort is present in 'ldd ${BINARY}' output but was not resolved (\"not found\"). Ensure h10-hailort is installed and the dynamic linker can locate it."
 [[ -f "${HAILORT_LIBRARY}" ]] \
     || fail "resolved HailoRT library path does not exist on disk: ${HAILORT_LIBRARY}"
 
