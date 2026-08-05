@@ -19,7 +19,7 @@
 #include "dto/DTOs.hpp"
 
 namespace {
-using oat_http = oatpp::web::protocol::http;
+namespace oat_http = oatpp::web::protocol::http;
 }  // namespace
 
 OllamaErrorHandler::OllamaErrorHandler():
