@@ -1,0 +1,59 @@
+# Copyright (c) 2019-2026 Hailo Technologies Ltd. All rights reserved.
+# Distributed under the MIT license (https://opensource.org/licenses/MIT)
+#
+# Fast build+test feedback on every push and pull request. Never packages, never publishes,
+# never touches the self-hosted Raspberry Pi runner (that's reserved for the manual release
+# workflow's hardware smoke test -- see .github/workflows/release.yml). Runs on a single
+# GitHub-hosted target (ubuntu-24.04, amd64) for speed; broaden the matrix later if
+# cross-target/cross-arch regressions start slipping through here and only getting caught by
+# the full release pipeline.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test (ubuntu-24.04, amd64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build git pkg-config libssl-dev
+
+      - name: Cache HailoRT v5.1.1 source build
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hailort-5.1.1
+          key: hailort-v5.1.1-ubuntu24.04-amd64-${{ hashFiles('scripts/setup-hailort-linux.sh') }}
+
+      - name: Build HailoRT v5.1.1 from source (not used for real inference -- see script header)
+        run: scripts/setup-hailort-linux.sh
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/hailort-5.1.1" \
+            -DHAILO_BUILD_UT=ON
+
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Run unit tests
+        run: |
+          if [ -d test ]; then
+            ctest --test-dir build --output-on-failure
+          else
+            echo "::warning::No test/ directory on this branch; skipping unit tests."
+          fi
