@@ -165,14 +165,15 @@ std::shared_ptr<oat::OutgoingResponse> MyController::handle_completion(
 
     const auto hef = m_resource_provider->get_resource(model_data.hef_resource);
     OATPP_LOGi("handle_completion", "Got model {}", hef.string());
-    Generation generation {
-        .model_name = model_data.name,
-        .model_path = hef,
-        .prompt = raw_prompt,
-        .top_p = model_data.generation_params.top_p,
-        .top_k = model_data.generation_params.top_k,
-        .frequency_penalty = model_data.generation_params.frequency_penalty,
-    };
+    // Not a designated initializer (C++20-only, unavailable under MSVC's default C++17 mode):
+    // plain field assignment instead.
+    Generation generation;
+    generation.model_name = model_data.name;
+    generation.model_path = hef;
+    generation.prompt = raw_prompt;
+    generation.top_p = model_data.generation_params.top_p;
+    generation.top_k = model_data.generation_params.top_k;
+    generation.frequency_penalty = model_data.generation_params.frequency_penalty;
     generation.keep_alive = convert_keep_alive(keep_alive);
 
     if (model_data.generation_params.temperature) {
@@ -268,7 +269,11 @@ std::shared_ptr<oat::OutgoingResponse> MyController::handle_completion(
             message->content = response.str();
 
             auto choice = ChatChoice::createShared();
-            choice->index = 0L;
+            // Not a bare `0L`: an integer literal 0 is a null-pointer-constant, so it's
+            // ambiguous between oatpp::Int64's operator=(v_int64) and operator=(nullptr_t) --
+            // this only shows up under MSVC, where `long` (32-bit) isn't an exact match for
+            // v_int64 (64-bit) the way it is on LP64 Linux, so the two overloads tie.
+            choice->index = static_cast<oatpp::v_int64>(0);
             choice->finish_reason = std::move(stop_reason);
             choice->message = message;
 
