@@ -17,6 +17,8 @@
 #include <oatpp/web/mime/ContentMappers.hpp>
 #include <oatpp/web/server/HttpConnectionHandler.hpp>
 
+#include "controller/error_handler.hpp"
+
 /**
  *  Class which creates and holds Application components and registers
  * components in oatpp::base::Environment Order of components initialization is
@@ -54,9 +56,13 @@ class AppComponent {
                 std::shared_ptr<oatpp::web::server::HttpRouter>,
                 router
             );  // get Router component
-            return oatpp::web::server::HttpConnectionHandler::createShared(
+            auto handler = oatpp::web::server::HttpConnectionHandler::createShared(
                 router
             );
+            // Turn malformed request bodies (e.g. wrong JSON type for a field) into a
+            // controlled HTTP 400 response instead of oatpp's default generic HTTP 500.
+            handler->setErrorHandler(std::make_shared<OllamaErrorHandler>());
+            return handler;
         }()
     );
 
