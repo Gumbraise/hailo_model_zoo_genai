@@ -39,7 +39,8 @@ class GenerationParams: public oatpp::DTO {
     DTO_FIELD(String, prompt);
     DTO_FIELD(String, suffix);
     DTO_FIELD(Vector<String>, images);
-    DTO_FIELD(String, format);
+    // Either the literal string "json" or a full JSON schema object, depending on client.
+    DTO_FIELD(Any, format);
     DTO_FIELD(Object<ModelParameters>, options);
     DTO_FIELD(String, response_template, "template");
     DTO_FIELD(Boolean, stream) = true;
@@ -47,22 +48,67 @@ class GenerationParams: public oatpp::DTO {
     DTO_FIELD(Int32, keep_alive);
 };
 
+// Function call requested by the model, as returned in an assistant message's `tool_calls`.
+// `arguments` is typed as `Any` because Ollama emits a JSON object while OpenAI-compatible
+// clients (e.g. LiteLLM) may emit a JSON-encoded string; both must deserialize without error.
+class ToolCallFunction: public oatpp::DTO {
+    DTO_INIT(ToolCallFunction, DTO)
+
+    DTO_FIELD(String, name);
+    DTO_FIELD(Any, arguments);
+};
+
+class ToolCall: public oatpp::DTO {
+    DTO_INIT(ToolCall, DTO)
+
+    DTO_FIELD(String, id);
+    DTO_FIELD(String, type);
+    DTO_FIELD(Object<ToolCallFunction>, function);
+};
+
 class ChatMessage: public oatpp::DTO {
     DTO_INIT(ChatMessage, DTO)
 
     DTO_FIELD(String, role);
     DTO_FIELD(String, content);
+    // Present on assistant messages that call a tool.
+    DTO_FIELD(Vector<Object<ToolCall>>, tool_calls);
+    // Present on role:"tool" messages answering a previous tool call.
+    DTO_FIELD(String, tool_call_id);
+    DTO_FIELD(String, tool_name);
+};
+
+// Definition of a callable tool/function, as sent by clients in the `tools` array
+// (standard Ollama / OpenAI function-calling format).
+class ToolFunctionDefinition: public oatpp::DTO {
+    DTO_INIT(ToolFunctionDefinition, DTO)
+
+    DTO_FIELD(String, name);
+    DTO_FIELD(String, description);
+    // Arbitrary JSON schema describing the function parameters. Typed as `Any` since a JSON
+    // schema is an open-ended nested structure, not a fixed set of fields.
+    DTO_FIELD(Any, parameters);
+};
+
+class ToolDefinition: public oatpp::DTO {
+    DTO_INIT(ToolDefinition, DTO)
+
+    DTO_FIELD(String, type);
+    DTO_FIELD(Object<ToolFunctionDefinition>, function);
 };
 
 class ChatParams: public oatpp::DTO {
     DTO_INIT(ChatParams, DTO)
 
     DTO_FIELD(String, model);
-    // These are actually json but we use nlohmann/json for them
     DTO_FIELD(Vector<Object<ChatMessage>>, messages);
-    DTO_FIELD(String, tools);
+    // Standard Ollama/OpenAI tool definitions array. hailo-ollama does not yet execute
+    // function calls; a non-empty list is accepted and ignored (see controller.cpp) rather
+    // than rejected, so clients that always attach tool definitions (e.g. Onyx) keep working.
+    DTO_FIELD(Vector<Object<ToolDefinition>>, tools);
 
-    DTO_FIELD(String, format);
+    // Either the literal string "json" or a full JSON schema object, depending on client.
+    DTO_FIELD(Any, format);
     DTO_FIELD(Object<ModelParameters>, options);
     DTO_FIELD(Boolean, stream) = true;
     DTO_FIELD(Int32, keep_alive);

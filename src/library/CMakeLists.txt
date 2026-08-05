@@ -3,6 +3,8 @@ add_library(hailo-ollama-lib
     config/static_config.hpp
     controller/controller.cpp
     controller/controller.hpp
+    controller/error_handler.cpp
+    controller/error_handler.hpp
     controller/llm_generation_callback.cpp
     controller/llm_generation_callback.hpp
     controller/pull_callback.cpp

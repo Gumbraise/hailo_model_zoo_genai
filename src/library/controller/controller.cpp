@@ -578,6 +578,20 @@ MyController::chat(const oatpp::Object<ChatParams>& generation_params) {
             true
         );
     }
+
+    if (generation_params->tools && !generation_params->tools->empty()) {
+        // Function calling is not implemented by the generation engine yet: tool definitions
+        // are accepted (so clients like Onyx that always attach them keep working) but ignored.
+        OATPP_LOGw(
+            "chat",
+            "Request for model '{}' includes {} tool definition(s); hailo-ollama does not "
+            "support function calling yet, ignoring 'tools' and generating a plain chat "
+            "completion",
+            model,
+            generation_params->tools->size()
+        );
+    }
+
     minja::chat_template templ(
         model_data.template_params.chat_template,
         model_data.template_params.bos_token,
