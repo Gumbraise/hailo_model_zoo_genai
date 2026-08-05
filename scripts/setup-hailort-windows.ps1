@@ -94,10 +94,20 @@ if (Test-AlreadyInstalled) {
     # upstream), and none is gated behind a platform check -- the same option set as
     # scripts/setup-hailort-linux.sh. Relies on windows-latest's preinstalled Visual
     # Studio/MSVC as the default CMake generator; no explicit -G needed.
+    #
+    # CMAKE_POLICY_VERSION_MINIMUM=3.5: windows-latest ships CMake 4.x, which hard-errors (rather
+    # than just warning, as older CMake does) on any cmake_minimum_required() below 3.5. HailoRT
+    # vendors cli11 via FetchContent (hailort/cmake/external/cli11.cmake, pulled in by
+    # hailort/hailortcli/CMakeLists.txt -- hailortcli is not gated by any HAILO_BUILD_* option in
+    # this version, so this always triggers), and cli11's own CMakeLists.txt declares a
+    # cmake_minimum_required older than that. This flag tells CMake to evaluate such
+    # cmake_minimum_required() calls as policy version 3.5 instead of refusing to configure --
+    # exactly what CMake's own error message suggests.
     Log "Configuring HailoRT (Release, minimal components, isolated prefix)..."
     cmake -S $HailortBuildDir -B "$HailortBuildDir\build" `
         -DCMAKE_BUILD_TYPE=Release `
         -DCMAKE_INSTALL_PREFIX="$HailortInstallPrefix" `
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
         -DHAILO_BUILD_EMULATOR=OFF `
         -DHAILO_BUILD_UT=OFF `
         -DHAILO_INTERNAL_BUILD=OFF `

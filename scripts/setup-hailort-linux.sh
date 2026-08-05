@@ -77,11 +77,19 @@ else
     # default changing upstream). Note hailortcli and the driver-free common/hrpc/libhailort
     # subdirectories are NOT gated by any option in this version and always build -- there is
     # nothing to disable there.
+    #
+    # CMAKE_POLICY_VERSION_MINIMUM=3.5: hailortcli (always built, see above) vendors cli11 via
+    # FetchContent, and cli11's own CMakeLists.txt declares a cmake_minimum_required() older
+    # than 3.5. CMake >= 4.0 hard-errors on that (older CMake just warns, which is why this
+    # hasn't surfaced yet on GitHub-hosted Ubuntu runners -- confirmed as a real failure on
+    # windows-latest, which does ship CMake 4.x). Set defensively here too so this script
+    # doesn't silently break the day Ubuntu's preinstalled CMake catches up.
     log "Configuring HailoRT (Release, minimal components, isolated prefix)..."
     cmake -S "${HAILORT_BUILD_DIR}" -B "${HAILORT_BUILD_DIR}/build" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="${HAILORT_INSTALL_PREFIX}" \
         -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DHAILO_BUILD_EMULATOR=OFF \
         -DHAILO_BUILD_UT=OFF \
         -DHAILO_INTERNAL_BUILD=OFF \
