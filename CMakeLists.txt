@@ -26,10 +26,9 @@ if(HAILO_BUILD_UT)
     endif()
 endif()
 
-# This version of the project predates `cmake --install` support (added in v5.3.0): there were
-# no install() rules at all at the v5.1.1 tag this branch is based on. Added here specifically
-# to support Debian packaging (see cmake/packaging.cmake) -- also usable directly for a plain
-# `cmake --install` from-source install.
+# This branch/tag originally had no install() rules at all (at the v5.1.1 tag this branch is based on).
+# Install rules are added here to support Debian packaging (see cmake/packaging.cmake) and to
+# make `cmake --install` produce a usable from-source install.
 install(TARGETS hailo-ollama
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
