@@ -103,11 +103,19 @@ if (Test-AlreadyInstalled) {
     # cmake_minimum_required older than that. This flag tells CMake to evaluate such
     # cmake_minimum_required() calls as policy version 3.5 instead of refusing to configure --
     # exactly what CMake's own error message suggests.
+    #
+    # That value is quoted below ("-DCMAKE_POLICY_VERSION_MINIMUM=3.5", not a bare
+    # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 token): PowerShell's native-command argument passing
+    # splits an unquoted argument ending in a bare decimal number into two separate argv
+    # entries ("...=3" and ".5"), which silently truncated the value to "3" and made CMake
+    # reject it outright ("Invalid CMAKE_POLICY_VERSION_MINIMUM value \"3\""). Confirmed via a
+    # real CI failure with this flag unquoted; every other -D flag above/below is unaffected
+    # because none of their values end in a bare "N.N" number.
     Log "Configuring HailoRT (Release, minimal components, isolated prefix)..."
     cmake -S $HailortBuildDir -B "$HailortBuildDir\build" `
         -DCMAKE_BUILD_TYPE=Release `
         -DCMAKE_INSTALL_PREFIX="$HailortInstallPrefix" `
-        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+        "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
         -DHAILO_BUILD_EMULATOR=OFF `
         -DHAILO_BUILD_UT=OFF `
         -DHAILO_INTERNAL_BUILD=OFF `
