@@ -4,14 +4,12 @@
 # Distributed under the MIT license (https://opensource.org/licenses/MIT)
 #
 # Builds HailoRT v5.1.1 from source and installs it into an isolated prefix, for CI runners
-# that don't have the HailoRT SDK preinstalled (the 3 GitHub-hosted Ubuntu release jobs).
-#
-# This is NOT used by the Raspberry Pi OS release job: that runner already has HailoRT 5.1.1
-# and a real Hailo-10H device installed via the official Debian package. This script instead
-# builds only the pieces needed to compile and link hailo-ollama against HailoRT --
-# libhailort, its headers, and the CMake package config that `find_package(HailoRT 5 REQUIRED)`
-# consumes -- with no PCIe driver and no examples/tools/tests/bindings, since GitHub-hosted
-# runners have no Hailo hardware and will never run inference.
+# that don't have the HailoRT SDK preinstalled (the GitHub-hosted Linux CI/release jobs; see
+# scripts/setup-hailort-windows.ps1 for the Windows equivalent). This script builds only the
+# pieces needed to compile and link hailo-ollama against HailoRT -- libhailort, its headers,
+# and the CMake package config that `find_package(HailoRT 5 REQUIRED)` consumes -- with no
+# PCIe driver and no examples/tools/tests/bindings, since GitHub-hosted runners have no Hailo
+# hardware and will never run inference.
 #
 # The resulting build is NOT redistributed: hailo-ollama packages built with this script
 # declare no hard apt dependency on a Hailo package (none is publicly installable for generic
