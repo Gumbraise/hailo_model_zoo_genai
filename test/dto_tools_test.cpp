@@ -13,6 +13,7 @@
  **/
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -46,7 +47,9 @@ TEST(ChatParamsDeserialization, PlainChatRequestWithoutTools) {
     ASSERT_NO_THROW(params = mapper->readFromString<oatpp::Object<ChatParams>>(body));
     ASSERT_TRUE(params);
     EXPECT_EQ(params->model, "qwen2.5-instruct:1.5b");
-    ASSERT_TRUE(params->stream);
+    // Note: oatpp::Boolean's operator bool() reflects the *wrapped value*, not presence (unlike
+    // Object/Vector wrappers) -- use .get() to check the field was actually set.
+    ASSERT_NE(params->stream.get(), nullptr);
     EXPECT_FALSE(*params->stream);
     ASSERT_TRUE(params->messages);
     ASSERT_EQ(params->messages->size(), 1u);
@@ -125,10 +128,14 @@ TEST(ChatParamsDeserialization, MultipleToolsAreAccepted) {
     EXPECT_EQ((*params->tools)[1]->function->name, "get_time");
 }
 
-// 5. + 6. An invalid `tools` structure (wrong JSON type) must raise a *controlled* mapping
-// error, never crash the process and never silently succeed. OllamaErrorHandler (see
-// error_handler_test.cpp) turns this specific exception type into HTTP 400.
-TEST(ChatParamsDeserialization, InvalidToolsStructureThrowsMappingError) {
+// 5. + 6. An invalid `tools` structure (wrong JSON type) must raise a *controlled* error,
+// never crash the process and never silently succeed. Depending on the shape of the mismatch,
+// oatpp raises either oatpp::data::mapping::MappingError (see e.g. TreeToObjectMapper::mapString)
+// or a plain std::runtime_error carrying the same "[oatpp::...]" internal-error message format
+// (see e.g. TreeChildrenOperator, hit when a Vector field receives a non-array/object node) --
+// MappingError itself derives from std::runtime_error, so asserting the common base covers both.
+// OllamaErrorHandler (see error_handler_test.cpp) turns both into HTTP 400.
+TEST(ChatParamsDeserialization, InvalidToolsStructureThrowsControlledError) {
     auto mapper = make_mapper();
     const std::string body = R"({
         "model": "qwen2.5-instruct:1.5b",
@@ -136,10 +143,10 @@ TEST(ChatParamsDeserialization, InvalidToolsStructureThrowsMappingError) {
         "tools": "not-an-array"
     })";
 
-    EXPECT_THROW(mapper->readFromString<oatpp::Object<ChatParams>>(body), oatpp::data::mapping::MappingError);
+    EXPECT_THROW(mapper->readFromString<oatpp::Object<ChatParams>>(body), std::runtime_error);
 }
 
-TEST(ChatParamsDeserialization, ToolsAsObjectInsteadOfArrayThrowsMappingError) {
+TEST(ChatParamsDeserialization, ToolsAsObjectInsteadOfArrayThrowsControlledError) {
     auto mapper = make_mapper();
     const std::string body = R"({
         "model": "m",
@@ -147,7 +154,7 @@ TEST(ChatParamsDeserialization, ToolsAsObjectInsteadOfArrayThrowsMappingError) {
         "tools": {"type": "function"}
     })";
 
-    EXPECT_THROW(mapper->readFromString<oatpp::Object<ChatParams>>(body), oatpp::data::mapping::MappingError);
+    EXPECT_THROW(mapper->readFromString<oatpp::Object<ChatParams>>(body), std::runtime_error);
 }
 
 // 7. + 8. `stream: false` and `stream: true` must both parse correctly.
@@ -158,7 +165,7 @@ TEST(ChatParamsDeserialization, StreamTrueAndFalseBothParse) {
             + std::string(stream_value ? "true" : "false") + "}";
         oatpp::Object<ChatParams> params;
         ASSERT_NO_THROW(params = mapper->readFromString<oatpp::Object<ChatParams>>(body));
-        ASSERT_TRUE(params->stream);
+        ASSERT_NE(params->stream.get(), nullptr);
         EXPECT_EQ(*params->stream, stream_value);
     }
 }

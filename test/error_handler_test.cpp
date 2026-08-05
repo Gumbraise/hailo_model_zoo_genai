@@ -38,6 +38,27 @@ TEST(OllamaErrorHandlerTest, MappingErrorBecomesControlled400) {
     EXPECT_EQ(response->getStatus().code, 400);
 }
 
+// Not every malformed-body failure comes wrapped in a MappingError: some oatpp-internal mapping
+// paths (e.g. iterating children of a JSON node that isn't an array/object where one was
+// expected) throw a plain std::runtime_error, but still consistently prefix the message with
+// "[oatpp::...]". That must be recognized and mapped to HTTP 400 too, not just typed
+// MappingError instances -- this is exactly what a real "tools": "not-an-array" request hits.
+TEST(OllamaErrorHandlerTest, RawOatppInternalErrorBecomesControlled400) {
+    OllamaErrorHandler handler;
+
+    std::exception_ptr eptr;
+    try {
+        throw std::runtime_error(
+            "[oatpp::data::mapping::TreeChildrenOperator::TreeChildrenOperator()]: Node type is NOT suppoerted");
+    } catch (...) {
+        eptr = std::current_exception();
+    }
+
+    const auto response = handler.handleError(eptr);
+    ASSERT_TRUE(response);
+    EXPECT_EQ(response->getStatus().code, 400);
+}
+
 // A genuine internal/hardware failure (anything that isn't a body-mapping error) must still be
 // reported as HTTP 500 -- this handler must not mask real server errors as client errors.
 TEST(OllamaErrorHandlerTest, GenericExceptionStaysInternalError) {
